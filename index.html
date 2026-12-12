@@ -23,6 +23,14 @@
 @media(max-width:520px){.top .wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding-block:9px}
 .lang-buttons{grid-template-columns:repeat(3,minmax(0,1fr))}
 .lang-buttons button{padding-inline:3px}}
+
+.settings{position:relative;color:var(--muted);font-size:.88rem}
+.settings summary{list-style:none;cursor:pointer;border:1px solid #cdb8ae;border-radius:8px;background:var(--white);color:var(--wine);font-weight:750;padding:10px 13px;min-height:43px;white-space:nowrap}
+.settings summary::-webkit-details-marker{display:none}
+.settings-panel{position:absolute;z-index:10;right:0;top:calc(100% + 6px);width:min(335px,calc(100vw - 32px));padding:12px 14px;box-shadow:0 8px 30px #39162425}
+@media(max-width:740px){.settings{margin-left:auto}}
+.settings p{margin:9px 0}.settings ul{margin:8px 0;padding-left:18px}
+.settings button:disabled{cursor:wait;opacity:.65}.language-note a{font-weight:700}
 </style>
 </head>
 <body>
@@ -31,9 +39,9 @@
 <div class="hero"><div class="wrap"><div id="edition" class="kicker"></div><h1 id="title"></h1><p id="subtitle"></p></div></div>
 </header>
 <div class="workspace wrap" id="workspace">
-<div class="toolbar" role="search"><div class="search"><span aria-hidden="true">⌕</span><input type="search" id="search"><button id="clear" type="button" hidden>×</button></div><select class="mode" id="scope"><option value="all" id="allScope"></option><option value="section" id="sectionScope"></option></select></div>
-<aside class="side"><div class="surface"><div class="sidehead" id="book"></div><nav id="sections"></nav></div><div class="surface data"><p id="sourceStatus"></p><button class="outline" id="import" type="button"></button><input id="file" type="file" accept=".json,application/json" hidden><div class="status" id="importStatus" role="status"></div></div></aside>
-<nav class="tabs" id="views"><button data-view="sections" type="button"></button><button data-view="all" type="button"></button><button data-view="saved" type="button"></button></nav><main id="main"><div class="pagehead"><h2 id="heading"></h2><p><span id="count" role="status"></span><span id="demoBadge"></span></p></div><div id="languageNote" class="surface language-note" hidden><p id="polishNotice"></p><button class="outline" id="loadPolish" type="button"></button></div><div id="cards"></div></main>
+<div class="toolbar"><div class="search" role="search"><span aria-hidden="true">⌕</span><input type="search" id="search"><button id="clear" type="button" hidden>×</button></div><select class="mode" id="scope"><option value="all" id="allScope"></option><option value="section" id="sectionScope"></option></select><details id="settings" class="settings"><summary id="settingsTitle"></summary><div class="surface settings-panel"><p id="offlineIntro"></p><button class="outline" id="offlineDownload" type="button"></button><p id="offlineStatus" class="status" role="status"></p><ul><li><a id="polishEdition" href="https://episkopat.pl/files/24.bkt/08/28/15/852966_p8b8_zKEPnastronieKEP_17.08.20231.pdf"></a></li><li><a id="russianEdition" href="https://www.vatican.va/archive/cod-iuris-canonici/russian/codex-iuris-canonici_ru.html"></a></li></ul></div></details></div>
+<aside class="side"><div class="surface"><div class="sidehead" id="book"></div><nav id="sections"></nav></div><div class="surface data"><p id="sourceStatus"></p></div></aside>
+<nav class="tabs" id="views"><button data-view="sections" type="button"></button><button data-view="all" type="button"></button><button data-view="saved" type="button"></button></nav><main id="main"><div class="pagehead"><h2 id="heading"></h2><p><span id="count" role="status"></span><span id="demoBadge"></span></p></div><div id="languageNote" class="surface language-note" hidden><p id="polishNotice"></p><a id="loadPolish" href="https://episkopat.pl/files/24.bkt/08/28/15/852966_p8b8_zKEPnastronieKEP_17.08.20231.pdf"></a></div><div id="cards"></div></main>
 </div>
 <footer class="foot"><div class="wrap"><a id="latinSource" href="https://www.vatican.va/archive/cod-iuris-canonici/latin/documents/cic_liberI_la.html"></a><span aria-hidden="true"> · </span><a id="italianSource" href="https://www.vatican.va/archive/cod-iuris-canonici/cic_index_it.html"></a></div></footer>
 <script>
@@ -50,15 +58,16 @@ const demo=[
 const $=id=>document.getElementById(id);
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch{return false}}};
 const old=()=>{try{const b=JSON.parse(store.get('canon-bookmarks')||store.get('bookmarks')||'[]');return Array.isArray(b)?b.map(Number).filter(Number.isSafeInteger):[]}catch{return []}};
-let data=demo, isDemo=true, imported=false, lang=store.get('canon-language')||'uk', view='all', section=-1, opened=new Set([1]), latin=new Set(), saved=new Set(old()), activeJump=null;
+let data=demo, isDemo=true, lang=store.get('canon-language')||'uk', view='all', section=-1, opened=new Set([1]), latin=new Set(), saved=new Set(old()), activeJump=null;
 if(!Object.hasOwn(words,lang))lang='uk';
-let polishRows=readPolish(), polishPersisted=true;
+let offlineState='idle', offlineLanguages=[], offlineRegistration=null, offlinePending=false;
+const offlineSupported=location.protocol==='https:'&&'serviceWorker' in navigator&&typeof MessageChannel==='function';
 const t=()=>words[lang];
 const demoBadges={uk:'Демо',it:'Demo',pl:'Demo'};
-const polishCopy={
- uk:{notice:'Польський текст ще не додано. Імпортуй файл Книги I: він збережеться в цьому браузері.',button:'Імпортувати польський текст',loaded:'Польські канони на цьому пристрої:',unsaved:'Файл відкрито, але браузер не дозволив зберегти його після перезавантаження.'},
- pl:{notice:'Nie dodano polskiego tekstu. Wczytaj plik Księgi I, aby zapisać go w tej przeglądarce.',button:'Wczytaj tekst polski',loaded:'Polskie kanony na tym urządzeniu:',unsaved:'Plik wczytano, ale przeglądarka nie pozwoliła zapisać go po odświeżeniu.'},
- it:{notice:'Il testo polacco non è ancora disponibile. Importa il Libro I per conservarlo in questo browser.',button:'Importa il testo polacco',loaded:'Canoni in polacco su questo dispositivo:',unsaved:'Il file è stato aperto, ma il browser non ha consentito di conservarlo dopo il ricaricamento.'}
+const offlineCopy={
+ uk:{settings:'Налаштування',intro:'Збережи всі тексти, доступні в застосунку, одним пакетом. Окремі видання за посиланнями нижче не входять до пакета.',download:'Завантажити для офлайну',update:'Оновити офлайн-копію',saving:'Завантажую Книгу I…',ready:'Офлайн доступні:',error:'Не вдалося зберегти пакет. Перевір інтернет і спробуй ще раз.',unsupported:'У цьому браузері офлайн-завантаження недоступне.',pl:'Польське видання КЄП (PDF)',ru:'Російський текст Ватикану',notice:'Польське видання доступне через посилання КЄП. Повний текст не входить до бази сайту.',names:{uk:'українська',it:'італійська',pl:'польська',la:'латина',ru:'російська'}},
+ pl:{settings:'Ustawienia',intro:'Zapisz wszystkie wersje dostępne w aplikacji w jednym pakiecie. Wydania dostępne pod poniższymi linkami nie wchodzą w skład pakietu.',download:'Pobierz do czytania offline',update:'Zaktualizuj kopię offline',saving:'Pobieranie Księgi I…',ready:'Dostępne offline:',error:'Nie udało się zapisać pakietu. Sprawdź połączenie i spróbuj ponownie.',unsupported:'Ta przeglądarka nie obsługuje pobierania offline.',pl:'Polskie wydanie KEP (PDF)',ru:'Rosyjski tekst Watykanu',notice:'Polskie wydanie można otworzyć na stronie KEP. Pełnego tekstu nie ma w bazie witryny.',names:{uk:'ukraiński',it:'włoski',pl:'polski',la:'łacina',ru:'rosyjski'}},
+ it:{settings:'Impostazioni',intro:'Salva in un unico pacchetto tutti i testi disponibili nell’app. Le edizioni con collegamenti separati non sono incluse.',download:'Scarica per la lettura offline',update:'Aggiorna la copia offline',saving:'Scaricamento del Libro I…',ready:'Disponibili offline:',error:'Impossibile salvare il pacchetto. Controlla la connessione e riprova.',unsupported:'Il download offline non è disponibile in questo browser.',pl:'Edizione polacca KEP (PDF)',ru:'Testo russo del Vaticano',notice:'L’edizione polacca è disponibile sul sito della KEP. Il testo completo non è incluso nel sito.',names:{uk:'ucraino',it:'italiano',pl:'polacco',la:'latino',ru:'russo'}}
 };
 function element(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
 function label(e,text){e.setAttribute('aria-label',text)}
@@ -75,15 +84,12 @@ function renderCanonText(target,raw){
  return target;
 }
 function queryMatch(c,q){const n=q.match(/^(?:(?:кан(?:он)?|kan(?:on)?|can(?:on(?:e)?)?)\.?\s*)?(\d+)(?:\s*§\s*(\d+))?$/i);if(n){return c.num===Number(n[1])&&(!n[2]||[lang,'la'].some(k=>new RegExp('§\\s*'+Number(n[2])+'(?!\\d)').test(c[k]||'')))}return [lang,'la'].some(k=>c[k]&&normalizeText(formatLineBreaks(c[k]).replace(/<\/?em>/gi,'')).includes(normalizeText(q)))}
-function validate(value){if(!Array.isArray(value)||!value.length)throw Error('array');const seen=new Set();return value.map(c=>{const n=c&&Number(c.num);if(!Number.isSafeInteger(n)||n<1||seen.has(n))throw Error('num');const row={num:n};for(const k of ['uk','it','pl','la']){if(typeof c[k]==='string'&&c[k].trim())row[k]=c[k]}if(Object.keys(row).length===1)throw Error('text');seen.add(n);return row}).sort((a,b)=>a.num-b.num)}
-function isPolishOnly(rows){return rows.every(r=>Object.keys(r).length===2&&typeof r.pl==='string'&&r.num<=203)}
-function readPolish(){try{const rows=validate(JSON.parse(store.get('canon-polish-book1')||'[]'));if(isPolishOnly(rows))return new Map(rows.map(r=>[r.num,r.pl]))}catch{}return new Map()}
+function validate(value){if(!Array.isArray(value)||!value.length)throw Error('array');const seen=new Set();return value.map(c=>{const n=c&&Number(c.num);if(!Number.isSafeInteger(n)||n<1||seen.has(n))throw Error('num');const row={num:n};for(const k of ['uk','it','pl','la','ru']){if(typeof c[k]==='string'&&c[k].trim())row[k]=c[k]}if(Object.keys(row).length===1)throw Error('text');seen.add(n);return row}).sort((a,b)=>a.num-b.num)}
 function selectView(next){view=next;section=-1;$('search').value='';$('scope').value='all';activeJump=null;history.replaceState(null,'',location.href.split('#')[0]);render()}
 function chooseSection(i){section=i;view='sections';$('search').value='';$('scope').value='section';activeJump=null;history.replaceState(null,'',location.href.split('#')[0]);render();if(matchMedia('(max-width:740px)').matches)$('main').scrollIntoView({block:'start'})}
 function visible(){const q=$('search').value.trim(), scope=$('scope').value;
  let rows=view==='saved'?data.filter(c=>saved.has(c.num)):data;
  if(section>=0&&(!q||scope==='section')){const [a,b]=toc[lang].items[section];rows=rows.filter(c=>c.num>=a&&c.num<=b)}
- if(polishRows.size)rows=rows.map(c=>polishRows.has(c.num)?{...c,pl:polishRows.get(c.num)}:c);
  if(q)rows=rows.filter(c=>queryMatch(c,q));
  return rows;
 }
@@ -118,9 +124,9 @@ function render(){
  label($('search'),w.search);$('search').placeholder=w.search;label($('clear'),w.clear);$('clear').hidden=!q;
  label($('scope'),w.allScope+' / '+w.sectionScope);$('sectionScope').disabled=section<0;
  $('book').textContent=toc[lang].book;$('sourceStatus').textContent=isDemo?w.demo:w.loaded+' '+data.length;
- $('import').textContent=w.import;$('importStatus').textContent=imported==='bad'?w.bad:polishRows.size?(polishPersisted?polishCopy[lang].loaded+' '+polishRows.size:polishCopy[lang].unsaved):'';
- $('languageNote').hidden=lang!=='pl'||polishRows.size>0||data.some(c=>c.pl);
- $('polishNotice').textContent=polishCopy[lang].notice;$('loadPolish').textContent=polishCopy[lang].button;
+ $('languageNote').hidden=lang!=='pl'||data.some(c=>c.pl);
+ $('polishNotice').textContent=offlineCopy[lang].notice;$('loadPolish').textContent=offlineCopy[lang].pl;
+ renderOffline();
  $('latinSource').textContent=w.latSource;$('italianSource').textContent=w.itSource;
  updateTabs();
  const nav=document.createDocumentFragment();toc[lang].items.forEach(([a,b,name],i)=>{const e=element('button',i===section?'active':'');e.type='button';if(i===section)e.setAttribute('aria-current','true');e.append(element('span','',name),element('span','',a+'–'+b));e.onclick=()=>chooseSection(i);nav.append(e)});$('sections').replaceChildren(nav);
@@ -137,21 +143,55 @@ function jump(){
 for(const b of $('langButtons').querySelectorAll('button'))b.onclick=()=>{
  lang=b.dataset.lang;store.set('canon-language',lang);render();
 };
-$('loadPolish').onclick=()=>$('file').click();
 $('search').oninput=()=>{activeJump=null;render()};$('scope').onchange=render;
 $('clear').onclick=()=>{$('search').value='';$('search').focus();render()};
 for(const b of $('views').querySelectorAll('button'))b.onclick=()=>selectView(b.dataset.view);
-$('import').onclick=()=>$('file').click();
-$('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;try{
- const rows=validate(JSON.parse(await f.text()));
- if(isPolishOnly(rows)){polishRows=new Map(rows.map(r=>[r.num,r.pl]));polishPersisted=store.set('canon-polish-book1',JSON.stringify(rows));imported=false;lang='pl';store.set('canon-language',lang);render();}
- else{data=rows;isDemo=false;imported=true;opened=new Set([data[0].num]);latin.clear();selectView('all')}
- }catch{imported='bad';render()}finally{$('file').value=''}};
+function renderOffline(){
+ const w=offlineCopy[lang];
+ $('settingsTitle').textContent=w.settings;$('offlineIntro').textContent=w.intro;
+ $('offlineDownload').textContent=offlineLanguages.length?w.update:w.download;
+ $('offlineDownload').disabled=!offlineSupported||offlinePending;
+ $('polishEdition').textContent=w.pl;$('russianEdition').textContent=w.ru;
+ $('offlineStatus').textContent=offlineState==='ready'?w.ready+' '+offlineLanguages.map(k=>w.names[k]).filter(Boolean).join(', '):w[offlineState]||'';
+}
+function offlineRequest(worker,action){
+ return new Promise((resolve,reject)=>{
+   const channel=new MessageChannel();
+   const stop=setTimeout(()=>{channel.port1.close();reject(Error('offline timeout'))},15000);
+   channel.port1.onmessage=e=>{clearTimeout(stop);channel.port1.close();e.data?.ok?resolve(e.data):reject(Error('offline unavailable'))};
+   worker.postMessage({type:'CIC_OFFLINE',action},[channel.port2]);
+ });
+}
+async function refreshOffline(action,quiet=false){
+ if(offlinePending)return;
+ offlinePending=true;if(!quiet){offlineState='saving';renderOffline()}
+ try{
+  const reg=await offlineRegistration;
+  if(!reg)throw Error('registration');
+  const worker=reg.waiting||reg.installing||reg.active;
+  if(!worker)throw Error('worker');
+  await new Promise((resolve,reject)=>{
+   const stop=setTimeout(()=>reject(Error('not ready')),12000);
+   function state(){if(worker.state==='activated'){clearTimeout(stop);worker.removeEventListener('statechange',state);resolve()}else if(worker.state==='redundant'){clearTimeout(stop);worker.removeEventListener('statechange',state);reject(Error('redundant'))}}
+   worker.addEventListener('statechange',state);state();
+  });
+  const result=await offlineRequest(worker,action);
+  offlineLanguages=Array.isArray(result.languages)?result.languages:[];
+  if(action==='download'&&!offlineLanguages.length)throw Error('empty offline copy');
+  offlineState=offlineLanguages.length?'ready':'idle';
+ }catch{if(!quiet)offlineState='error'}
+ finally{offlinePending=false;renderOffline()}
+}
+$('offlineDownload').onclick=()=>refreshOffline('download');
+if(!offlineSupported)offlineState='unsupported';
 window.addEventListener('hashchange',jump);
 render();jump();
 if(location.protocol==='http:'||location.protocol==='https:'){
- if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});}
- fetch('data/libro1.json').then(r=>{if(!r.ok)throw Error('network');return r.json()}).then(v=>{if(imported===true)return;data=validate(v);isDemo=false;render();jump()}).catch(()=>{});
+ if(offlineSupported){
+  offlineRegistration=navigator.serviceWorker.register('sw.js').catch(()=>null);
+  refreshOffline('status',true);
+ }
+ fetch('data/libro1.json').then(r=>{if(!r.ok)throw Error('network');return r.json()}).then(v=>{data=validate(v);isDemo=false;render();jump()}).catch(()=>{});
 }
 </script>
 </body>
