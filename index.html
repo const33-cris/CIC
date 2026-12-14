@@ -41,7 +41,7 @@
 </header>
 <div class="workspace wrap" id="workspace">
 <div class="toolbar"><div class="search" role="search"><span aria-hidden="true">⌕</span><input type="search" id="search"><button id="clear" type="button" hidden>×</button></div><select class="mode" id="scope"><option value="all" id="allScope"></option><option value="section" id="sectionScope"></option></select><details id="settings" class="settings"><summary id="settingsTitle"></summary><div class="surface settings-panel"><p id="offlineIntro"></p><button class="outline" id="offlineDownload" type="button"></button><p id="offlineStatus" class="status" role="status"></p><ul><li><a id="polishEdition" href="https://episkopat.pl/files/24.bkt/08/28/15/852966_p8b8_zKEPnastronieKEP_17.08.20231.pdf"></a></li><li><a id="russianEdition" href="https://www.vatican.va/archive/cod-iuris-canonici/russian/codex-iuris-canonici_ru.html"></a></li></ul></div></details></div>
-<aside class="side"><div class="surface"><div class="sidehead" id="book"></div><nav id="sections"></nav></div><div class="surface data"><p id="sourceStatus"></p></div></aside>
+<aside class="side"><div class="surface"><div class="sidehead" id="book"></div><nav id="sections"></nav></div><div class="surface data"><p id="sourceStatus" aria-live="polite"></p></div></aside>
 <nav class="tabs" id="views"><button data-view="sections" type="button"></button><button data-view="all" type="button"></button><button data-view="saved" type="button"></button></nav><main id="main"><div class="pagehead"><h2 id="heading"></h2><p><span id="count" role="status"></span><span id="demoBadge"></span></p></div><div id="languageNote" class="surface language-note" hidden><p id="polishNotice"></p><a id="loadPolish" href="https://episkopat.pl/files/24.bkt/08/28/15/852966_p8b8_zKEPnastronieKEP_17.08.20231.pdf"></a></div><div id="cards"></div></main>
 </div>
 <footer class="foot"><div class="wrap"><a id="latinSource" href="https://www.vatican.va/archive/cod-iuris-canonici/latin/documents/cic_liberI_la.html"></a><span aria-hidden="true"> · </span><a id="italianSource" href="https://www.vatican.va/archive/cod-iuris-canonici/cic_index_it.html"></a></div></footer>
@@ -116,7 +116,61 @@ function card(c,expand){
  sync();return box;
 }
 function updateTabs(){const w=t();for(const b of $('views').querySelectorAll('button')){b.textContent=w[b.dataset.view]+(b.dataset.view==='saved'&&saved.size?' · '+saved.size:'');b.setAttribute('aria-pressed',String(view===b.dataset.view))}}
-const refreshLabel={uk:'Оновити сторінку й опубліковані канони',pl:'Odśwież stronę i opublikowane kanony',it:'Aggiorna la pagina e i canoni pubblicati'};
+const publicCanonCsv="https://docs.google.com/spreadsheets/d/e/2PACX-1vRyARrQAdAsmBeCR5Isd2fa9FyyY-FxkdclMFmFHWD1nJclqZAUjo7OIC0LXNV1E31r2Hqvv9l7CBIK/pub?gid=140620261&single=true&output=csv";
+const refreshCopy={"uk":{"label":"Оновити сторінку й перевірити Google Таблицю","checking":"Перевіряю Google Таблицю…","current":"Оновлено з Google Таблиці","fallback":"Показано останню доступну копію"},"pl":{"label":"Odśwież stronę i sprawdź Arkusz Google","checking":"Sprawdzam Arkusz Google…","current":"Zaktualizowano z Arkusza Google","fallback":"Wyświetlono ostatnią dostępną kopię"},"it":{"label":"Aggiorna la pagina e controlla Fogli Google","checking":"Controllo Fogli Google…","current":"Aggiornato da Fogli Google","fallback":"È visibile l’ultima copia disponibile"}};
+let publicRefreshState='';
+function parsePublicCanonCsv(text) {
+ if (typeof text !== 'string' || text.length > 2300000) throw Error('csv size');
+ const rows=[];let row=[],field='',state=0;
+ text=text.replace(/^\uFEFF/,'');
+ const put=()=>{row.push(field);field='';state=0};
+ const end=()=>{put();rows.push(row);row=[]};
+ for(let i=0;i<text.length;i++){
+  const c=text[i];
+  if(state===1){if(c==='"'){if(text[i+1]==='"'){field+='"';i++}else state=2}else field+=c;continue}
+  if(c===','){put();continue}
+  if(c==='\r'||c==='\n'){if(c==='\r'&&text[i+1]==='\n')i++;end();continue}
+  if(c==='"'&&state===0&&!field){state=1;continue}
+  if(state===2||c==='"')throw Error('csv quoting');
+  field+=c;state=3;
+ }
+ if(state===1)throw Error('open quote');
+ if(row.length||field||state===2)end();
+ while(rows.length&&rows.at(-1).every(c=>!c.trim()))rows.pop();
+ return rows;
+}
+function readPublicCanons(csv,base) {
+ if(!Array.isArray(base)||base.length!==203)throw Error('base');
+ const rows=parsePublicCanonCsv(csv);
+ const names=r=>r?.map(x=>x.split('/')[0].trim().toUpperCase()).join(',');
+ const hs=rows.slice(0,4).findIndex(r=>names(r)==='LA,IT,PL,UK');
+ if(hs<0||rows.length!==hs+204)throw Error('header/count');
+ const header=rows[hs].map(x=>x.split('/')[0].trim().toUpperCase());
+ return base.map((old,i)=>{
+  const n=i+1,raw=rows[hs+1+i];
+  if(old?.num!==n||raw.length!==header.length)throw Error('row');
+  if(n===111||n===112)return old;
+  const item={num:n};
+  for(const [key,label] of [['la','Can'],['it','Can'],['pl','Kan'],['uk','Кан']]){
+   const s=raw[header.indexOf(key.toUpperCase())].replace(/\r\n?/g,'\n');
+   const m=s.match(/^(Can|Kan|Кан)\.\s*(\d+)[^\S\n]*\n([\s\S]+)$/u);
+   if(!m||m[1]!==label||Number(m[2])!==n||!m[3].trim()||/⚠|<\/?[a-z][^>]*>|^(?:Can|Kan|Кан)\.\s*\d+\s*$/imu.test(m[3]))throw Error('cell');
+   const value=m[3].trim();
+   const plain=t=>t.replace(/<br\s*\/?>/gi,' ').replace(/<\/?em>/gi,'').normalize('NFC').replace(/\s+/g,' ').trim();
+   item[key]=typeof old[key]==='string'&&plain(old[key])===plain(value)?old[key]:value;
+  }
+  return item;
+ });
+}
+async function fetchPublicCanons(base,stamp){
+ const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),8500);
+ try{
+  const url=new URL(publicCanonCsv);url.searchParams.set('refresh',stamp);
+  const response=await fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
+  if(!response.ok||!/^text\/csv\b/i.test(response.headers.get('content-type')||''))throw Error('csv unavailable');
+  return readPublicCanons(await response.text(),base);
+ }finally{clearTimeout(timer)}
+}
 function refreshURL(current,stamp){
  const page=new URL('index.html',current.href);
  page.search=current.search;page.searchParams.set('refresh',stamp);
@@ -133,12 +187,12 @@ function render(){
  const w=t(), q=$('search').value.trim(), rows=visible(), sect=toc[lang].items[section], indexOnly=view==='sections'&&section<0&&!q;
  document.documentElement.lang=lang;document.title=w.title;$('workspace').dataset.view=view;$('workspace').classList.toggle('has-query',Boolean(q));
  for(const k of ['title','subtitle','edition','clear','allScope','sectionScope'])if(k!=='clear')$(k).textContent=w[k];
- for(const id of ['refreshBrand','title'])$(id).title=refreshLabel[lang];
+ for(const id of ['refreshBrand','title'])$(id).title=refreshCopy[lang].label;
  label($('langButtons'),w.language);
  for(const b of $('langButtons').querySelectorAll('button'))b.setAttribute('aria-pressed',String(lang===b.dataset.lang));
  label($('search'),w.search);$('search').placeholder=w.search;label($('clear'),w.clear);$('clear').hidden=!q;
  label($('scope'),w.allScope+' / '+w.sectionScope);$('sectionScope').disabled=section<0;
- $('book').textContent=toc[lang].book;$('sourceStatus').textContent=isDemo?w.demo:w.loaded+' '+data.length;
+ $('book').textContent=toc[lang].book;$('sourceStatus').textContent=isDemo?w.demo:w.loaded+' '+data.length;if(publicRefreshState&&(!isDemo||publicRefreshState==='checking'))$('sourceStatus').textContent=refreshCopy[lang][publicRefreshState];
  $('languageNote').hidden=lang!=='pl'||data.some(c=>c.pl);
  $('polishNotice').textContent=offlineCopy[lang].notice;$('loadPolish').textContent=offlineCopy[lang].pl;
  renderOffline();
@@ -212,8 +266,15 @@ if(location.protocol==='http:'||location.protocol==='https:'){
   offlineRegistration=navigator.serviceWorker.register('sw.js').catch(()=>null);
   refreshOffline('status',true);
  }
- const request=canonDataRequest(new URL(location.href));
- fetch(request.url,request.options).then(r=>{if(!r.ok)throw Error('network');return r.json()}).then(v=>{data=validate(v);isDemo=false;render();jump()}).catch(()=>{});
+ const page=new URL(location.href), request=canonDataRequest(page), stamp=page.searchParams.get('refresh');
+ if(stamp){publicRefreshState='checking';render()}
+ fetch(request.url,request.options).then(r=>{if(!r.ok)throw Error('network');return r.json()}).then(async v=>{
+  data=validate(v);isDemo=false;render();jump();
+  if(!stamp)return;
+  try{data=await fetchPublicCanons(data,stamp);publicRefreshState='current'}
+  catch{publicRefreshState='fallback'}
+  render();
+ }).catch(()=>{if(stamp){publicRefreshState='fallback';render()}});
 }
 </script>
 </body>
