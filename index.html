@@ -139,6 +139,13 @@ function parsePublicCanonCsv(text) {
  while(rows.length&&rows.at(-1).every(c=>!c.trim()))rows.pop();
  return rows;
 }
+function validAlignedEdition(n,text){
+ const pars=[...text.matchAll(/(?:^|\n)\s*§\s*(\d+)/gu)].map(x=>+x[1]);
+ if(pars.join()!=='1,2,3')return false;
+ if(n!==112)return true;
+ const points=[...text.matchAll(/(?:^|\n)\s*(\d+)\s*[º°]/gu)].map(x=>+x[1]);
+ return points.join()==='1,2,3';
+}
 function readPublicCanons(csv,base) {
  if(!Array.isArray(base)||base.length!==203)throw Error('base');
  const rows=parsePublicCanonCsv(csv);
@@ -149,13 +156,14 @@ function readPublicCanons(csv,base) {
  return base.map((old,i)=>{
   const n=i+1,raw=rows[hs+1+i];
   if(old?.num!==n||raw.length!==header.length)throw Error('row');
-  if(n===111||n===112)return old;
+
   const item={num:n};
   for(const [key,label] of [['la','Can'],['it','Can'],['pl','Kan'],['uk','Кан']]){
    const s=raw[header.indexOf(key.toUpperCase())].replace(/\r\n?/g,'\n');
    const m=s.match(/^(Can|Kan|Кан)\.\s*(\d+)[^\S\n]*\n([\s\S]+)$/u);
    if(!m||m[1]!==label||Number(m[2])!==n||!m[3].trim()||/⚠|<\/?[a-z][^>]*>|^(?:Can|Kan|Кан)\.\s*\d+\s*$/imu.test(m[3]))throw Error('cell');
    const value=m[3].trim();
+   if((n===111||n===112)&&!validAlignedEdition(n,value))throw Error('canon edition');
    const plain=t=>t.replace(/<br\s*\/?>/gi,' ').replace(/<\/?em>/gi,'').normalize('NFC').replace(/\s+/g,' ').trim();
    item[key]=typeof old[key]==='string'&&plain(old[key])===plain(value)?old[key]:value;
   }
